@@ -1,4 +1,5 @@
-<!DOCTYPE html>
+saveAll();
+}!DOCTYPE html>
 <html lang="he" dir="rtl">
 <head>
 <meta charset="UTF-8">
@@ -205,6 +206,9 @@
   .gs-sub { font-size:11px; color:var(--text-muted); margin-top:1px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .gs-empty { padding:16px; text-align:center; font-size:13px; color:var(--text-muted); }
 </style>
+<!-- Firebase -->
+<script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-database-compat.js"></script>
 </head>
 <body>
 
@@ -259,7 +263,9 @@
       </div>
     </div>
     <div class="topbar-right">
+      <span id="save-indicator" style="font-size:11px;color:var(--accent);display:none">✓ נשמר</span>
       <span id="user-name-display" style="font-size:13px;color:var(--text-muted)"></span>
+      <button class="btn-sm" onclick="clearStorage()" style="font-size:12px;color:var(--text-muted)" title="אפס נתונים לברירת מחדל">↺ אפס</button>
       <button class="btn-sm btn-danger" onclick="logout()">יציאה</button>
     </div>
   </div>
@@ -501,6 +507,107 @@ const GROUPS_BY_SOURCE = {
   'שיכון דן':  ['יונה עטרי','אורנה פורת','יוסי גרבר'],
 };
 
+// ════════════════════════════════════════════
+//  FIREBASE REALTIME DATABASE
+// ════════════════════════════════════════════
+const firebaseConfig = {
+  apiKey: "AIzaSyCIAeGvgSZllxKOTGmSxolghJlyXr_yDxs",
+  authDomain: "essentials-shaagat-haari.firebaseapp.com",
+  databaseURL: "https://essentials-shaagat-haari-default-rtdb.firebaseio.com",
+  projectId: "essentials-shaagat-haari",
+  storageBucket: "essentials-shaagat-haari.firebasestorage.app",
+  messagingSenderId: "841094724818",
+  appId: "1:841094724818:web:dacb70488bcaff8e25010b"
+};
+firebase.initializeApp(firebaseConfig);
+const db = firebase.database();
+
+let isSaving = false;
+let saveTimeout = null;
+
+function saveAll() {
+  // Debounce: wait 800ms after last change before writing
+  clearTimeout(saveTimeout);
+  saveTimeout = setTimeout(() => _doSave(), 800);
+}
+
+function _doSave() {
+  isSaving = true;
+  const ind = document.getElementById('save-indicator');
+  if (ind) { ind.textContent = '↑ שומר...'; ind.style.display = 'inline'; ind.style.color = 'var(--text-muted)'; }
+  db.ref('gan').set({
+    parents:  parents,
+    staff:    staff,
+    schedule: schedule,
+    removed:  removed,
+    updatedAt: Date.now()
+  }).then(() => {
+    isSaving = false;
+    if (ind) {
+      ind.textContent = '✓ נשמר';
+      ind.style.color = 'var(--accent)';
+      clearTimeout(ind._t);
+      ind._t = setTimeout(() => ind.style.display = 'none', 1500);
+    }
+  }).catch(e => {
+    isSaving = false;
+    console.error('Firebase save failed', e);
+    if (ind) { ind.textContent = '✗ שגיאה'; ind.style.color = 'var(--danger)'; }
+  });
+}
+
+function loadAll() {
+  return new Promise((resolve) => {
+    const ind = document.getElementById('save-indicator');
+    if (ind) { ind.textContent = '↓ טוען...'; ind.style.display = 'inline'; ind.style.color = 'var(--text-muted)'; }
+    db.ref('gan').once('value').then(snap => {
+      const data = snap.val();
+      if (data) {
+        if (data.parents  && Array.isArray(data.parents))  parents  = data.parents;
+        if (data.staff    && Array.isArray(data.staff))    staff    = data.staff;
+        if (data.schedule && typeof data.schedule==='object') schedule = data.schedule;
+        if (data.removed  && typeof data.removed==='object')  removed  = data.removed;
+        console.log('Loaded from Firebase, updated:', new Date(data.updatedAt));
+      } else {
+        console.log('No Firebase data yet — using defaults');
+      }
+      if (ind) ind.style.display = 'none';
+      resolve();
+    }).catch(e => {
+      console.error('Firebase load failed', e);
+      if (ind) { ind.textContent = '✗ לא ניתן להתחבר'; ind.style.color = 'var(--danger)'; }
+      resolve(); // continue with defaults
+    });
+  });
+}
+
+// Real-time listener: admin sees parent changes instantly
+function subscribeRealtime() {
+  db.ref('gan/parents').on('value', snap => {
+    const data = snap.val();
+    if (data && Array.isArray(data) && mode === 'admin') {
+      parents = data;
+      if (selectedDay) renderDayPanel();
+      renderCalendar();
+    }
+  });
+  db.ref('gan/schedule').on('value', snap => {
+    const data = snap.val();
+    if (data && typeof data === 'object' && !isSaving && mode === 'admin') {
+      schedule = data;
+      if (selectedDay) renderDayPanel();
+      renderCalendar();
+    }
+  });
+}
+
+function clearStorage() {
+  if (!confirm('האם למחוק את כל הנתונים השמורים ולחזור לברירת המחדל?')) return;
+  db.ref('gan').remove().then(() => location.reload());
+}
+
+
+
 let parents = [
   {id:1,  family:'גולדברג',     child:'הילי',       source:'מידטאון',  requested:'נחלה',    rank:1,   jobA:'רופא מתמחה יח מאיר',        jobB:'רופאה מתמחה איכילוב',     phone:'0544443903', active:true,  avail:[], note:'בבקשה להתחשב בנו', group:'עופרה חזה'},
   {id:2,  family:'צוקר',        child:'עפרי',        source:'מידטאון',  requested:'נחלה',    rank:1,   jobA:'רופאה בבית החולים',          jobB:'מילואים',                  phone:'0524739620', active:true,  avail:[], note:'תאומות', group:'עופרה חזה'},
@@ -593,8 +700,9 @@ function checkAdmin() {
   }
 }
 
-function enterAdminMode() {
+async function enterAdminMode() {
   mode = 'admin';
+  // Show app shell immediately
   document.getElementById('auth-screen').style.display = 'none';
   document.getElementById('app').style.display = 'block';
   document.getElementById('mode-badge').textContent = 'מנהל';
@@ -603,12 +711,15 @@ function enterAdminMode() {
   document.getElementById('view-admin').style.display = 'block';
   document.getElementById('view-parent').style.display = 'none';
   document.getElementById('global-search-wrap').style.display = 'flex';
+  // Load from Firebase then render
+  await loadAll();
   autoSchedule();
   renderCalendar();
   renderStats();
+  subscribeRealtime(); // live updates
 }
 
-function enterParentMode() {
+async function enterParentMode() {
   mode = 'parent';
   document.getElementById('auth-screen').style.display = 'none';
   document.getElementById('app').style.display = 'block';
@@ -617,10 +728,13 @@ function enterParentMode() {
   document.getElementById('view-parent').style.display = 'block';
   document.getElementById('view-admin').style.display = 'none';
   document.getElementById('global-search-wrap').style.display = 'none';
+  await loadAll(); // load latest parent data from Firebase
   renderParentSelector();
 }
 
 function logout() {
+  db.ref('gan/parents').off();
+  db.ref('gan/schedule').off();
   mode = null; currentParentId = null;
   document.getElementById('app').style.display = 'none';
   document.getElementById('auth-screen').style.display = 'flex';
@@ -849,22 +963,25 @@ function toggleParentDate(key) {
   const p = parents.find(x=>x.id===currentParentId);
   if (p.avail.includes(key)) p.avail = p.avail.filter(d=>d!==key);
   else p.avail.push(key);
+  saveAll();
   renderParentWeek();
 }
 
 function toggleParentActive() {
   const p = parents.find(x=>x.id===currentParentId);
   p.active = !p.active;
+  saveAll();
   const tog = document.getElementById('toggle-active');
   tog.className = 'toggle' + (p.active ? ' on' : '');
 }
 
 function updateParentBranch(val) {
   const p = parents.find(x=>x.id===currentParentId);
-  if (p) p.requested = val;
+  if (p) { p.requested = val; saveAll(); }
 }
 
 function saveParent() {
+  saveAll();
   const msg = document.getElementById('saved-msg');
   msg.style.display = 'block';
   setTimeout(()=>msg.style.display='none', 2500);
@@ -1120,6 +1237,7 @@ function confirmParent(key, branch, pid) {
   if (!schedule[key][branch]) schedule[key][branch] = [];
   if (!schedule[key][branch].includes(pid) && schedule[key][branch].length < MAX_CAP) {
     schedule[key][branch].push(pid);
+    saveAll();
     renderDayPanel();
     renderCalendar();
   }
@@ -1138,6 +1256,7 @@ function removeSlot(key,branch,pid) {
   schedule[key][branch]=schedule[key][branch].filter(id=>id!==pid);
   if(!removed[key]) removed[key]=[];
   if(!removed[key].includes(pid)) removed[key].push(pid);
+  saveAll();
   renderDayPanel(); renderCalendar();
 }
 
@@ -1253,7 +1372,7 @@ function renderParentsTable() {
   }).join('');
 }
 
-function updP(id,field,val) { const p=parents.find(x=>x.id===id); if(p) p[field]=val; }
+function updP(id,field,val) { const p=parents.find(x=>x.id===id); if(p) { p[field]=val; saveAll(); } }
 function tAvail(id,day) { /* legacy - unused */ }
 
 // ADD PARENT
@@ -1306,6 +1425,7 @@ function saveNewParent() {
     avail: [0,1,2,3,4],
     note: document.getElementById('ap-note').value
   });
+  saveAll();
   closeModal('add-parent-modal');
   renderParentsTable();
 }
@@ -1339,16 +1459,18 @@ function renderStaff() {
     </div>`).join('');
 }
 
-function updS(id,f,v){const s=staff.find(x=>x.id===id);if(s)s[f]=v;}
+function updS(id,f,v){const s=staff.find(x=>x.id===id);if(s){s[f]=v;saveAll();}}
 function tSD(id,day){
   const s=staff.find(x=>x.id===id);if(!s)return;
   if(s.days.includes(day))s.days=s.days.filter(d=>d!==day);else s.days.push(day);
+  saveAll();
   renderStaff();
 }
-function delStaff(id){staff=staff.filter(s=>s.id!==id);renderStaff();}
+function delStaff(id){staff=staff.filter(s=>s.id!==id);saveAll();renderStaff();}
 function addStaff(){
   const name=prompt('שם איש/ת הצוות:');if(!name)return;
   staff.push({id:Math.max(...staff.map(s=>s.id),0)+1,name,role:'מדריך',homeGan:'נחלה',assignGan:'נחלה',days:[0,1,2,3,4]});
+  saveAll();
   renderStaff();
 }
 
@@ -1500,6 +1622,7 @@ function applyProposal(branch,pid){
     if(!schedule[key][branch].includes(pid)&&schedule[key][branch].length<MAX_CAP)
       schedule[key][branch].push(pid);
   });
+  saveAll();
   renderCalendar();
   runProposal();
 }
